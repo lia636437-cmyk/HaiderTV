@@ -2,6 +2,7 @@ package com.haider.tvlauncher
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -36,8 +38,12 @@ class MainActivity : Activity() {
         var pkg: String? = null
     }
 
-    private val slotCount = 2
+    private val slotCount = 3
     private val slots = ArrayList<Slot>()
+
+    private var cardW = 0
+    private var cardH = 0
+    private var iconSize = 0
 
     private lateinit var clockView: TextView
     private lateinit var dateView: TextView
@@ -64,6 +70,11 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi(): View {
+        val avail = resources.displayMetrics.widthPixels - dp(96)
+        cardW = minOf(dp(300), avail / slotCount - dp(32))
+        cardH = cardW * 4 / 5
+        iconSize = cardH / 2
+
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
         root.layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -94,6 +105,36 @@ class MainActivity : Activity() {
             ).apply { setMargins(dp(40), dp(32), dp(48), 0) }
         )
 
+        // Settings button, top-left
+        val gearBg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#1A1A1C"))
+        }
+        val gear = ImageView(this).apply {
+            setImageResource(R.drawable.ic_settings)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = gearBg
+            isFocusable = true
+            isClickable = true
+            setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) {
+                    gearBg.setColor(Color.parseColor("#2A2A2E"))
+                    gearBg.setStroke(dp(3), Color.WHITE)
+                    v.animate().scaleX(1.15f).scaleY(1.15f).setDuration(120).start()
+                } else {
+                    gearBg.setColor(Color.parseColor("#1A1A1C"))
+                    gearBg.setStroke(0, Color.TRANSPARENT)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                }
+            }
+            setOnClickListener { showMenu() }
+        }
+        root.addView(
+            gear,
+            FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.LEFT)
+                .apply { setMargins(dp(48), dp(32), 0, 0) }
+        )
+
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -105,8 +146,8 @@ class MainActivity : Activity() {
             slots.add(slot)
             row.addView(
                 slot.card,
-                LinearLayout.LayoutParams(dp(300), dp(240)).apply {
-                    setMargins(dp(28), 0, dp(28), 0)
+                LinearLayout.LayoutParams(cardW, cardH).apply {
+                    setMargins(dp(16), 0, dp(16), 0)
                 }
             )
         }
@@ -150,15 +191,15 @@ class MainActivity : Activity() {
             isFocusableInTouchMode = false
             isClickable = true
             isLongClickable = true
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         val icon = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        card.addView(icon, LinearLayout.LayoutParams(dp(120), dp(120)))
+        card.addView(icon, LinearLayout.LayoutParams(iconSize, iconSize))
         val label = TextView(this).apply {
             setTextColor(Color.WHITE)
-            textSize = 24f
+            textSize = 22f
             gravity = Gravity.CENTER
             maxLines = 2
         }
@@ -167,7 +208,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(16) }
+            ).apply { topMargin = dp(12) }
         )
 
         val slot = Slot(card, icon, label, bg)
@@ -248,14 +289,22 @@ class MainActivity : Activity() {
     }
 
     private fun defaultPackage(slot: Int, apps: List<AppEntry>): String? {
-        return if (slot == 0) {
-            apps.firstOrNull {
+        return when (slot) {
+            0 -> apps.firstOrNull {
                 it.label.contains("tseye", true) || it.pkg.contains("tseye", true)
             }?.pkg
-        } else {
-            apps.firstOrNull { it.pkg == "com.google.android.youtube.tv" }?.pkg
+
+            1 -> apps.firstOrNull { it.pkg == "com.google.android.youtube.tv" }?.pkg
                 ?: apps.firstOrNull { it.pkg == "com.google.android.youtube" }?.pkg
                 ?: apps.firstOrNull { it.label.contains("youtube", true) }?.pkg
+
+            else -> {
+                val keys = listOf("chrome", "firefox", "puffin", "browser", "متصفح")
+                apps.firstOrNull { it.pkg == "com.android.chrome" }?.pkg
+                    ?: apps.firstOrNull { a ->
+                        keys.any { a.label.contains(it, true) || a.pkg.contains(it, true) }
+                    }?.pkg
+            }
         }
     }
 
@@ -272,12 +321,12 @@ class MainActivity : Activity() {
             if (pkg == null) {
                 slot.icon.setImageDrawable(null)
                 slot.label.text = "اضغط مطولاً لاختيار تطبيق"
-                slot.label.textSize = 20f
+                slot.label.textSize = 18f
             } else {
                 try {
                     slot.icon.setImageDrawable(pm.getApplicationIcon(pkg))
                     slot.label.text = apps.first { it.pkg == pkg }.label
-                    slot.label.textSize = 24f
+                    slot.label.textSize = 22f
                 } catch (_: Exception) {
                     slot.icon.setImageDrawable(null)
                     slot.label.text = pkg
@@ -321,5 +370,59 @@ class MainActivity : Activity() {
                 refreshSlots()
             }
             .show()
+    }
+
+    // ---- Settings menu -----------------------------------------------------
+
+    private fun showMenu() {
+        val items = arrayOf(
+            "إعدادات التلفزيون",
+            "جعل Haider TV الشاشة الرئيسية الافتراضية"
+        )
+        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("القائمة")
+            .setItems(items) { _, which ->
+                if (which == 0) openSettings() else requestDefaultHome()
+            }
+            .show()
+    }
+
+    private fun openSettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+            Toast.makeText(this, "تعذّر فتح الإعدادات", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun requestDefaultHome() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val rm = getSystemService(RoleManager::class.java)
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    if (rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                        Toast.makeText(this, "Haider TV هو الافتراضي مسبقاً", Toast.LENGTH_LONG)
+                            .show()
+                        return
+                    }
+                    startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 1)
+                    return
+                }
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            startActivity(
+                Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+            Toast.makeText(
+                this,
+                "تعذّر الفتح. اضغط Home بالريموت واختر Haider TV ثم دائماً",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 }
